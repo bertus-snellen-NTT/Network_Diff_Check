@@ -1,0 +1,2 @@
+# No third-party dependencies are required yet.
+# The input loader uses the Python standard library only.
