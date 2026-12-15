@@ -8,6 +8,14 @@ from dataclasses import dataclass, field
 from network_diff_check.detect import GENERIC_TYPE, detect_input_type
 from network_diff_check.parsers import normalize_value, parse_entries
 
+_BEFORE_HEADER = "Before"
+_AFTER_HEADER = "After"
+_MAX_COLUMN_WIDTH = 100
+
+
+def _truncate(text: str, width: int) -> str:
+    return text if len(text) <= width else text[: width - 3] + "..."
+
 
 @dataclass
 class ComparisonResult:
@@ -34,21 +42,31 @@ class ComparisonResult:
             lines.append("No differences detected.")
             return "\n".join(lines)
 
-        if self.added:
-            lines.append(f"Added ({len(self.added)}):")
-            for _, value in self.added:
-                lines.append(f"  + {value}")
-        if self.removed:
-            lines.append(f"Removed ({len(self.removed)}):")
-            for _, value in self.removed:
-                lines.append(f"  - {value}")
-        if self.changed:
-            lines.append(f"Changed ({len(self.changed)}):")
-            for key, before_value, after_value in self.changed:
-                lines.append(f"  ~ {key}")
-                lines.append(f"      before: {before_value}")
-                lines.append(f"      after:  {after_value}")
+        rows = self._rows()
+        width = max(
+            len(_BEFORE_HEADER),
+            len(_AFTER_HEADER),
+            *(len(text) for row in rows.values() for text in row),
+        )
+        width = min(width, _MAX_COLUMN_WIDTH)
+
+        lines.append(f"{_BEFORE_HEADER:<{width}} | {_AFTER_HEADER}")
+        lines.append("-" * width + "-+-" + "-" * width)
+        for key in sorted(rows):
+            left, right = rows[key]
+            lines.append(f"{_truncate(left, width):<{width}} | {_truncate(right, width)}")
         return "\n".join(lines)
+
+    def _rows(self) -> dict[str, tuple[str, str]]:
+        """Return key -> (before line, after line); an empty side means absent."""
+        rows: dict[str, tuple[str, str]] = {}
+        for key, value in self.added:
+            rows[key] = ("", value)
+        for key, value in self.removed:
+            rows[key] = (value, "")
+        for key, before_value, after_value in self.changed:
+            rows[key] = (before_value, after_value)
+        return rows
 
 
 def compare(

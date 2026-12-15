@@ -27,9 +27,12 @@ def test_main_compare_reports_route_changes(capsys):
     assert exit_code == 0
     output = capsys.readouterr().out
     assert "Input type: show_ip_route" in output
-    assert "+ O    10.4.0.0/24" in output
-    assert "- S    10.2.0.0/24" in output
-    assert "Changed" not in output
+    added_row = next(line for line in output.splitlines() if "10.4.0.0/24" in line)
+    removed_row = next(line for line in output.splitlines() if "10.2.0.0/24" in line)
+    assert added_row.split("|")[0].strip() == ""
+    assert "10.4.0.0/24" in added_row.split("|")[1]
+    assert removed_row.startswith("S    10.2.0.0/24")
+    assert removed_row.rstrip().endswith("|")
 
 
 def test_main_compare_missing_file_returns_error(capsys):

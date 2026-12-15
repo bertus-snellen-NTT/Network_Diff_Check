@@ -76,13 +76,38 @@ def test_compare_generic_falls_back_to_line_diff():
     assert "+line3" in result.generic_diff
 
 
-def test_render_report_format():
-    before = "O    10.3.0.0/24 [110/2] via 192.168.1.253, 00:12:34, GigabitEthernet0/2\n"
-    after = "O    10.3.0.0/24 [110/5] via 192.168.1.253, 00:15:00, GigabitEthernet0/2\n"
+def test_render_report_shows_two_columns():
+    before = ROUTE_BEFORE + "O    10.3.0.0/24 [110/2] via 192.168.1.253, 00:12:34, GigabitEthernet0/2\n"
+    after = (
+        ROUTE_AFTER
+        + "O    10.3.0.0/24 [110/5] via 192.168.1.253, 00:15:00, GigabitEthernet0/2\n"
+    )
     result = compare(before, after, input_type="show_ip_route")
     report = result.render()
+    lines = report.splitlines()
 
     assert "Input type: show_ip_route" in report
-    assert "~ 10.3.0.0/24" in report
-    assert "before: O    10.3.0.0/24 [110/2]" in report
-    assert "after:  O    10.3.0.0/24 [110/5]" in report
+    header = lines[1]
+    assert header.index("Before") < header.index("After")
+    removed_row = next(line for line in lines if "10.2.0.0/24" in line)
+    added_row = next(line for line in lines if "10.4.0.0/24" in line)
+    changed_row = next(line for line in lines if "10.3.0.0/24" in line)
+    assert removed_row.startswith("S    10.2.0.0/24")
+    assert removed_row.rstrip().endswith("|")
+    assert added_row.split("|")[0].strip() == ""
+    assert "10.4.0.0/24" in added_row.split("|")[1]
+    assert "[110/2]" in changed_row.split("|")[0]
+    assert "[110/5]" in changed_row.split("|")[1]
+
+
+def test_render_long_lines_are_truncated_to_column_width():
+    before = "O    10.3.0.0/24 " + "x" * 150 + "\n"
+    after = "O    10.3.0.0/24 " + "y" * 150 + "\n"
+
+    report = compare(before, after, input_type="show_ip_route").render()
+    data_lines = [line for line in report.splitlines() if "10.3.0.0/24" in line and "|" in line]
+
+    assert len(data_lines) == 1
+    left, right = data_lines[0].split("|", 1)
+    assert left.rstrip().endswith("...")
+    assert right.strip().endswith("...")

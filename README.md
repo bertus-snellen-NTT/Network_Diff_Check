@@ -83,15 +83,19 @@ Example output for `show ip route`:
 ```text
 Comparing before_show_ip_route.txt -> after_show_ip_route.txt
 Input type: show_ip_route
-Added (1):
-  + O    10.4.0.0/24 [110/3] via 192.168.1.253, 00:01:00, GigabitEthernet0/2
-Removed (1):
-  - S    10.2.0.0/24 [1/0] via 192.168.1.254
-Changed (1):
-  ~ 10.3.0.0/24
-      before: O    10.3.0.0/24 [110/2] via 192.168.1.253, 00:12:34, GigabitEthernet0/2
-      after:  O    10.3.0.0/24 [110/5] via 192.168.1.253, 00:15:00, GigabitEthernet0/2
+Before                                                            | After
+------------------------------------------------------------------+------------------------------------------------------------------
+S    10.2.0.0/24 [1/0] via 192.168.1.254                          |
+O    10.3.0.0/24 [110/2] via 192.168.1.253, 00:12:34, GigabitE... | O    10.3.0.0/24 [110/5] via 192.168.1.253, 00:15:00, GigabitE...
+                                                                  | O    10.4.0.0/24 [110/3] via 192.168.1.253, 00:01:00, GigabitE...
 ```
+
+The report is a two-column table: the left column shows the before file, the
+right column the after file.
+
+- A line only in the left column was removed (present before, absent after).
+- A line only in the right column was added.
+- A row with both columns filled changed between the two captures.
 
 Only content differences are reported:
 
