@@ -40,13 +40,25 @@ From the project root:
 python main.py
 ```
 
-This loads every file in the default `input/` directory and reports what was loaded:
+This loads every file in the default `input/` directory and compares them
+automatically. Files are grouped by their detected command type, and within a
+group files named `before`, `during` and `after` (in that order) are compared as
+consecutive pairs:
 
 ```text
 Loaded 2 input file(s) from input:
   - after_show_ip_route.txt (42 lines)
   - before_show_ip_route.txt (42 lines)
+
+Comparing before_show_ip_route.txt -> after_show_ip_route.txt
+Input type: show_ip_route
+Before                                                            | After
+------------------------------------------------------------------+------------------------------------------------------------------
+S    10.2.0.0/24 [1/0] via 192.168.1.254                          |
+                                                                  | O    10.4.0.0/24 [110/3] via 192.168.1.253, 00:01:00, GigabitE...
 ```
+
+Files of a type captured only once are listed but not compared.
 
 ### Options
 
@@ -70,7 +82,9 @@ python main.py --input-dir captures/pre-change --print
 
 ### Comparing two files
 
-Use `--compare BEFORE AFTER` to compare two input files. The tool detects the
+By default the tool compares the files of each detected input type itself. Use
+`--compare BEFORE AFTER` to compare exactly two input files, for example to
+compare captures that live in different directories. The tool detects the
 command type (from the file names or the output itself) and reports typed
 differences instead of a plain file diff:
 
