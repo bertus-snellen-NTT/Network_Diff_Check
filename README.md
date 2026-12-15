@@ -67,3 +67,41 @@ python main.py --input-dir captures/pre-change --print
 
 - `0`: input files were loaded successfully
 - `1`: the input directory does not exist, cannot be read, or contains no input files
+
+### Comparing two files
+
+Use `--compare BEFORE AFTER` to compare two input files. The tool detects the
+command type (from the file names or the output itself) and reports typed
+differences instead of a plain file diff:
+
+```bash
+python main.py --compare before_show_ip_route.txt after_show_ip_route.txt
+```
+
+Example output for `show ip route`:
+
+```text
+Comparing before_show_ip_route.txt -> after_show_ip_route.txt
+Input type: show_ip_route
+Added (1):
+  + O    10.4.0.0/24 [110/3] via 192.168.1.253, 00:01:00, GigabitEthernet0/2
+Removed (1):
+  - S    10.2.0.0/24 [1/0] via 192.168.1.254
+Changed (1):
+  ~ 10.3.0.0/24
+      before: O    10.3.0.0/24 [110/2] via 192.168.1.253, 00:12:34, GigabitEthernet0/2
+      after:  O    10.3.0.0/24 [110/2] via 192.168.1.253, 00:15:00, GigabitEthernet0/2
+```
+
+Recognized command types:
+
+| Command type             | Keyed on          | Reports                     |
+| ------------------------ | ----------------- | --------------------------- |
+| `show ip route`          | route prefix      | added/removed/changed routes |
+| `show ip bgp`            | prefix            | added/removed/changed prefixes |
+| `show mac address`       | MAC address       | added/removed/changed entries |
+| `show interface status`  | interface name    | added/removed/changed status |
+| anything else            | —                 | plain unified line diff     |
+
+File names are resolved against the input directory, so passing only the file
+name is enough; absolute or relative paths to files outside `input/` also work.

@@ -27,6 +27,19 @@ def discover_input_files(input_dir: str | Path = DEFAULT_INPUT_DIR) -> list[Path
     return files
 
 
+def resolve_input_file(name: str, input_dir: str | Path = DEFAULT_INPUT_DIR) -> Path:
+    """Resolve a file name to a path, relative to the input directory if needed."""
+    path = Path(name)
+    if path.is_file():
+        return path
+    candidate = Path(input_dir) / name
+    if candidate.is_file():
+        return candidate
+    raise InputNotFoundError(
+        f"Input file not found: {name} (looked in {Path(input_dir).resolve()})"
+    )
+
+
 def read_input_file(path: str | Path) -> str:
     """Read a single input file and return its text content."""
     file_path = Path(path)
