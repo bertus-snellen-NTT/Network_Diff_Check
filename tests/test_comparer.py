@@ -21,7 +21,36 @@ def test_compare_ip_route_shows_added_and_removed_routes():
 
     assert [key for key, _ in result.added] == ["10.4.0.0/24"]
     assert [key for key, _ in result.removed] == ["10.2.0.0/24"]
+    assert result.changed == []
+
+
+def test_compare_ip_route_age_only_change_is_not_a_difference():
+    before = "O    10.3.0.0/24 [110/2] via 192.168.1.253, 00:12:34, GigabitEthernet0/2\n"
+    after = "O    10.3.0.0/24 [110/2] via 192.168.1.253, 00:15:00, GigabitEthernet0/2\n"
+
+    result = compare(before, after, input_type="show_ip_route")
+
+    assert not result.has_differences
+
+
+def test_compare_ip_route_reports_real_attribute_changes():
+    before = "O    10.3.0.0/24 [110/2] via 192.168.1.253, 00:12:34, GigabitEthernet0/2\n"
+    after = "O    10.3.0.0/24 [110/5] via 192.168.1.254, 00:15:00, GigabitEthernet0/2\n"
+
+    result = compare(before, after, input_type="show_ip_route")
+
     assert [key for key, _, _ in result.changed] == ["10.3.0.0/24"]
+    assert result.changed[0][1] == before.strip()
+    assert result.changed[0][2] == after.strip()
+
+
+def test_compare_mac_entries_on_different_lines_is_not_a_difference():
+    before = "   1    001a.2b3c.4d5e    DYNAMIC     Gi0/1\n  10    001b.2c3d.4e5f    DYNAMIC     Gi0/2\n"
+    after = "  10    001b.2c3d.4e5f    DYNAMIC     Gi0/2\n   1    001a.2b3c.4d5e    DYNAMIC     Gi0/1\n"
+
+    result = compare(before, after, input_type="show_mac_address")
+
+    assert not result.has_differences
 
 
 def test_compare_ip_route_detects_type_from_content():
@@ -48,10 +77,12 @@ def test_compare_generic_falls_back_to_line_diff():
 
 
 def test_render_report_format():
-    result = compare(ROUTE_BEFORE, ROUTE_AFTER, input_type="show_ip_route")
+    before = "O    10.3.0.0/24 [110/2] via 192.168.1.253, 00:12:34, GigabitEthernet0/2\n"
+    after = "O    10.3.0.0/24 [110/5] via 192.168.1.253, 00:15:00, GigabitEthernet0/2\n"
+    result = compare(before, after, input_type="show_ip_route")
     report = result.render()
 
     assert "Input type: show_ip_route" in report
-    assert "+ O    10.4.0.0/24" in report
-    assert "- S    10.2.0.0/24" in report
     assert "~ 10.3.0.0/24" in report
+    assert "before: O    10.3.0.0/24 [110/2]" in report
+    assert "after:  O    10.3.0.0/24 [110/5]" in report

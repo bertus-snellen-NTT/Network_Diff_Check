@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from network_diff_check.detect import GENERIC_TYPE, detect_input_type
-from network_diff_check.parsers import parse_entries
+from network_diff_check.parsers import normalize_value, parse_entries
 
 ROUTE_BEFORE = """Codes: L - local, C - connected, S - static, O - OSPF
 
@@ -54,3 +54,25 @@ def test_parse_interface_status_skips_header():
     entries = parse_entries("show_interface_status", INTERFACE_STATUS)
     assert set(entries) == {"Gi1/0/1", "Gi1/0/2"}
     assert entries["Gi1/0/1"].startswith("uplink")
+
+
+def test_normalize_value_removes_age_timers_for_prefix_types():
+    before = "O    10.3.0.0/24 [110/2] via 192.168.1.253, 00:12:34, GigabitEthernet0/2"
+    after = "O    10.3.0.0/24 [110/2] via 192.168.1.253, 00:15:00, GigabitEthernet0/2"
+
+    assert normalize_value("show_ip_route", before) == normalize_value("show_ip_route", after)
+
+
+def test_normalize_value_keeps_significant_differences():
+    before = "O    10.3.0.0/24 [110/2] via 192.168.1.253, 00:12:34, GigabitEthernet0/2"
+    after = "O    10.3.0.0/24 [110/5] via 192.168.1.253, 00:12:34, GigabitEthernet0/2"
+
+    assert normalize_value("show_ip_route", before) != normalize_value("show_ip_route", after)
+
+
+def test_normalize_value_leaves_other_types_unchanged():
+    before = "   1    001a.2b3c.4d5e    DYNAMIC     Gi0/1"
+    after = "  1    001a.2b3c.4d5e    DYNAMIC     Gi0/1"
+
+    assert normalize_value("show_mac_address", before) == normalize_value("show_mac_address", after)
+    assert normalize_value("show_mac_address", before) == before.strip()

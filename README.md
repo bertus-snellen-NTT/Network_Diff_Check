@@ -90,8 +90,17 @@ Removed (1):
 Changed (1):
   ~ 10.3.0.0/24
       before: O    10.3.0.0/24 [110/2] via 192.168.1.253, 00:12:34, GigabitEthernet0/2
-      after:  O    10.3.0.0/24 [110/2] via 192.168.1.253, 00:15:00, GigabitEthernet0/2
+      after:  O    10.3.0.0/24 [110/5] via 192.168.1.253, 00:15:00, GigabitEthernet0/2
 ```
+
+Only content differences are reported:
+
+- Entries are matched by their key (route prefix, MAC address, interface, ...),
+  so an entry that moved to a different line in the file is not a difference.
+- Dynamic fields such as route/BGP age timers are ignored: a route that only
+  aged between two captures is not reported as changed.
+- An entry is "Changed" only when a significant attribute differs, for example
+  a next-hop, metric, VLAN, port, or interface status.
 
 Recognized command types:
 

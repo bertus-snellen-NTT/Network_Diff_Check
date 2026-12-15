@@ -6,7 +6,7 @@ import difflib
 from dataclasses import dataclass, field
 
 from network_diff_check.detect import GENERIC_TYPE, detect_input_type
-from network_diff_check.parsers import parse_entries
+from network_diff_check.parsers import normalize_value, parse_entries
 
 
 @dataclass
@@ -83,7 +83,9 @@ def compare(
     changed = [
         (key, before_entries[key], after_entries[key])
         for key in before_entries
-        if key in after_entries and before_entries[key] != after_entries[key]
+        if key in after_entries
+        and normalize_value(input_type, before_entries[key])
+        != normalize_value(input_type, after_entries[key])
     ]
     added.sort()
     removed.sort()

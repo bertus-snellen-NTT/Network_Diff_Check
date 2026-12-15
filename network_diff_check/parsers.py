@@ -49,6 +49,22 @@ _PARSERS = {
 }
 
 
+_PREFIX_TYPES = {"show_ip_route", "show_ip_bgp"}
+_AGE_RE = re.compile(r"\b\d{1,2}:\d{2}:\d{2}\b")
+
+
+def normalize_value(input_type: str, value: str) -> str:
+    """Return the value reduced to its significant content for comparison.
+
+    Dynamic fields such as age timers are removed, so an entry that only
+    aged between two captures is not reported as changed.
+    """
+    value = value.strip()
+    if input_type in _PREFIX_TYPES:
+        value = " ".join(_AGE_RE.sub("", value).split())
+    return value
+
+
 def parse_entries(input_type: str, content: str) -> dict[str, str]:
     """Parse content into entries according to the input type."""
     parser = _PARSERS.get(input_type)

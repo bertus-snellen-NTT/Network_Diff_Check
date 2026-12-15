@@ -29,6 +29,7 @@ def test_main_compare_reports_route_changes(capsys):
     assert "Input type: show_ip_route" in output
     assert "+ O    10.4.0.0/24" in output
     assert "- S    10.2.0.0/24" in output
+    assert "Changed" not in output
 
 
 def test_main_compare_missing_file_returns_error(capsys):
