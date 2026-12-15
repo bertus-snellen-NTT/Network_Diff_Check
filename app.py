@@ -92,7 +92,7 @@ def ask_phase() -> str | None:
     return None
 
 
-def store_mac_entries(path: Path, content: str) -> None:
+def store_mac_entries(path: Path, content: str, device: str) -> None:
     entries = parse_mac_table(content)
     if not entries:
         print("  No MAC address entries recognized in this file.")
@@ -110,6 +110,7 @@ def store_mac_entries(path: Path, content: str) -> None:
             CREATE TABLE IF NOT EXISTS mac_entries (
                 id INTEGER PRIMARY KEY AUTOINCREMENT,
                 source_file TEXT NOT NULL,
+                device TEXT NOT NULL DEFAULT '',
                 phase TEXT NOT NULL CHECK (phase IN ('pre', 'post')),
                 vlan INTEGER NOT NULL,
                 mac TEXT NOT NULL,
@@ -119,6 +120,9 @@ def store_mac_entries(path: Path, content: str) -> None:
             )
             """
         )
+        columns = {row[1] for row in conn.execute("PRAGMA table_info(mac_entries)")}
+        if "device" not in columns:
+            conn.execute("ALTER TABLE mac_entries ADD COLUMN device TEXT NOT NULL DEFAULT ''")
         stored_at = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
         conn.execute(
             "DELETE FROM mac_entries WHERE source_file = ? AND phase = ?",
@@ -126,11 +130,11 @@ def store_mac_entries(path: Path, content: str) -> None:
         )
         conn.executemany(
             """
-            INSERT INTO mac_entries (source_file, phase, vlan, mac, entry_type, port, stored_at)
-            VALUES (?, ?, ?, ?, ?, ?, ?)
+            INSERT INTO mac_entries (source_file, device, phase, vlan, mac, entry_type, port, stored_at)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?)
             """,
             [
-                (path.name, phase, entry["vlan"], entry["mac"], entry["type"], entry["port"], stored_at)
+                (path.name, device, phase, entry["vlan"], entry["mac"], entry["type"], entry["port"], stored_at)
                 for entry in entries
             ],
         )
@@ -148,7 +152,7 @@ def analyze_file(path: Path) -> None:
     print(f"  First line: {lines[0] if lines else '(empty)'}")
     print(f"  Last line: {lines[-1] if lines else '(empty)'}")
     if command and is_mac_table_command(command):
-        store_mac_entries(path, content)
+        store_mac_entries(path, content, device)
 
 
 def choose_and_analyze_files() -> int:
