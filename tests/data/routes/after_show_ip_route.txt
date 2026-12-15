@@ -1,3 +1,0 @@
-C    10.0.0.0/24 is directly connected, GigabitEthernet0/1
-O    10.3.0.0/24 [110/2] via 192.168.1.253, 00:15:00, GigabitEthernet0/2
-O    10.4.0.0/24 [110/3] via 192.168.1.253, 00:01:00, GigabitEthernet0/2
