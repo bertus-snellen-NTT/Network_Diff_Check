@@ -30,3 +30,12 @@ pip install -r requirements.txt
 run the script and past the command output.
 
 (the script will analyze data and store with an appropriate name in the input dir)
+
+### 3. Locate an IP
+
+Option 3 in the menu correlates the stored tables to find where an IP address is connected:
+
+- The ARP table gives the MAC address of the IP, per VRF.
+- The MAC address table maps that MAC to a switch port.
+- The route table (always looked up in the same VRF as the ARP entry) gives the
+  next hop, whose MAC and port are resolved the same way.
