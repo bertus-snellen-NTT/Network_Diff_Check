@@ -404,20 +404,34 @@ def fetch_next_hop_routes(conn: sqlite3.Connection, vrf: str, ip: str) -> list[d
     return [dict(zip(columns, row)) for row in conn.execute(sql, (vrf, ip))]
 
 
+def arp_static_vlan(entry: dict) -> int | None:
+    if (entry["age"] or "").strip().lower() not in ("-", "static"):
+        return None
+    match = re.match(r"[Vv]lan(\d+)$", (entry["interface"] or "").strip())
+    return int(match.group(1)) if match else None
+
+
 def format_arp_line(conn: sqlite3.Connection, entry: dict) -> str:
     parts = [f"vrf {entry['vrf']}", f"ip {entry['ip']}", f"mac {entry['mac'] or '?'}"]
-    if entry["age"]:
+    static_vlan = arp_static_vlan(entry)
+    if static_vlan is not None:
+        parts.append("static")
+    elif entry["age"]:
         parts.append(f"age {entry['age']}")
     if entry["interface"]:
         parts.append(f"intf {entry['interface']}")
     parts.append(f"device {entry['host'] or 'unknown'}")
     matches = fetch_mac_entries(conn, "pre", entry["mac"])
+    if static_vlan is not None:
+        matches = [match for match in matches if match["vlan"] == static_vlan]
     if matches:
         ports = "; ".join(
             f"{match['port']} (vlan {match['vlan']}, device {match['device'] or 'unknown'})"
             for match in matches
         )
         parts.append(f"port {ports}")
+    elif static_vlan is not None:
+        parts.append(f"no mac entry in vlan {static_vlan}")
     routes = fetch_next_hop_routes(conn, entry["vrf"], entry["ip"])
     if routes:
         hops = "; ".join(
