@@ -8,7 +8,7 @@ import urllib.request
 
 
 RESTCONF_PORT = 443
-ROOT_PATH = "/restconf/.well-known/host-meta"
+ROOT_PATH = "/restconf/"
 NATIVE_PATH = "/restconf/data/Cisco-IOS-XE-native:native"
 TIMEOUT_SECONDS = 10
 
@@ -73,6 +73,12 @@ def main() -> int:
 
     if status != 200:
         print(f"RESTCONF request failed with HTTP {status}")
+        if _:
+            print(f"Device response: {_}")
+        print(
+            "Check that RESTCONF is enabled on the switch:"
+            " 'restconf' in configuration mode and 'ip http secure-server'."
+        )
         return 1
 
     print(f"Connected to {ip} (HTTP {status})")
