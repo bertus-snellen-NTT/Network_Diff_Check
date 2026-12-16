@@ -9,7 +9,7 @@ import urllib.request
 
 RESTCONF_PORT = 443
 ROOT_PATH = "/restconf/"
-NATIVE_PATH = "/restconf/data/Cisco-IOS-XE-native:native"
+NATIVE_PATH = "/restconf/data/Cisco-IOS-XE-native:native?content=config"
 TIMEOUT_SECONDS = 10
 
 
@@ -85,6 +85,8 @@ def main() -> int:
     status, data = restconf_get(ip, NATIVE_PATH, username, password)
     if status != 200:
         print(f"Could not read the running config, HTTP {status}")
+        if data:
+            print(f"Device response: {data}")
         return 1
 
     print("\nRunning configuration (Cisco-IOS-XE-native:native):\n")
