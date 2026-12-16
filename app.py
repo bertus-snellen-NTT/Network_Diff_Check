@@ -66,6 +66,10 @@ def is_ip_route_command(command: str) -> bool:
     return bool(re.search(r"ip\s+route(\s|$)", command, re.IGNORECASE))
 
 
+def is_ip_arp_command(command: str) -> bool:
+    return bool(re.search(r"ip\s+arp(\s|$)", command, re.IGNORECASE))
+
+
 def route_vrf(command: str) -> str:
     match = re.search(r"vrf\s+(\S+)", command, re.IGNORECASE)
     return match.group(1) if match else "default"
@@ -184,6 +188,87 @@ def store_ip_routes(path: Path, content: str, device: str, command: str) -> None
     print(f"  Stored {len(entries)} routes as '{phase}' in {MAC_DB}")
 
 
+def parse_ip_arp(content: str) -> list[dict]:
+    entries = []
+    for line in content.splitlines():
+        fields = line.split()
+        if len(fields) < 5 or fields[0].lower() != "internet":
+            continue
+        mac = fields[3].lower()
+        if not MAC_RE.match(mac):
+            continue
+        entries.append(
+            {
+                "ip": fields[1],
+                "mac": mac,
+                "age": fields[2],
+                "encap": fields[4],
+                "interface": fields[5] if len(fields) > 5 else None,
+            }
+        )
+    return entries
+
+
+def store_ip_arp(path: Path, content: str, device: str, command: str) -> None:
+    entries = parse_ip_arp(content)
+    if not entries:
+        print("  No ip arp entries recognized in this file.")
+        return
+    vrf = route_vrf(command)
+    print(f"  Found {len(entries)} ARP entries (vrf: {vrf}).")
+    phase = ask_phase()
+    if phase is None:
+        print("  Skipped storing to database.")
+        return
+
+    DATA_DIR.mkdir(exist_ok=True)
+    with sqlite3.connect(MAC_DB) as conn:
+        conn.execute(
+            """
+            CREATE TABLE IF NOT EXISTS ip_arp_entries (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                source_file TEXT NOT NULL,
+                host TEXT NOT NULL DEFAULT '',
+                phase TEXT NOT NULL CHECK (phase IN ('pre', 'post')),
+                vrf TEXT NOT NULL DEFAULT 'default',
+                ip TEXT NOT NULL,
+                mac TEXT,
+                age TEXT,
+                encap TEXT,
+                interface TEXT,
+                stored_at TEXT NOT NULL
+            )
+            """
+        )
+        stored_at = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+        conn.execute(
+            "DELETE FROM ip_arp_entries WHERE source_file = ? AND phase = ?",
+            (path.name, phase),
+        )
+        conn.executemany(
+            """
+            INSERT INTO ip_arp_entries (source_file, host, phase, vrf, ip, mac, age, encap, interface, stored_at)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            """,
+            [
+                (
+                    path.name,
+                    device,
+                    phase,
+                    vrf,
+                    entry["ip"],
+                    entry["mac"],
+                    entry["age"],
+                    entry["encap"],
+                    entry["interface"],
+                    stored_at,
+                )
+                for entry in entries
+            ],
+        )
+    print(f"  Stored {len(entries)} ARP entries as '{phase}' in {MAC_DB}")
+
+
 def ask_phase() -> str | None:
     choice = input("Mark this capture as pre or post change? (1=pre, 2=post, Enter to skip): ").strip().lower()
     if choice in ("1", "pre", "p"):
@@ -256,6 +341,8 @@ def analyze_file(path: Path) -> None:
         store_mac_entries(path, content, device)
     elif command and is_ip_route_command(command):
         store_ip_routes(path, content, device, command)
+    elif command and is_ip_arp_command(command):
+        store_ip_arp(path, content, device, command)
 
 
 def choose_and_analyze_files() -> int:
