@@ -16,6 +16,7 @@ MAC_TABLE_PATHS = [
 ]
 L2VPN_FORWARDING_PATH = "/restconf/data/Cisco-IOS-XE-l2vpn-oper:l2vpn-forwarding"
 YANG_LIBRARY_PATH = "/restconf/data/ietf-yang-library:modules-state/module?fields=keyword"
+YANG_LIBRARY_PATH_PLAIN = "/restconf/data/ietf-yang-library:modules-state/module"
 TIMEOUT_SECONDS = 10
 
 
@@ -50,9 +51,10 @@ def restconf_get(ip: str, path: str, username: str, password: str) -> tuple[int,
     try:
         with urllib.request.urlopen(request, timeout=TIMEOUT_SECONDS, context=context) as response:
             body = response.read().decode()
-            if "json" in response.headers.get("Content-Type", ""):
+            try:
                 return response.status, json.loads(body)
-            return response.status, body
+            except json.JSONDecodeError:
+                return response.status, body
     except urllib.error.HTTPError as error:
         return error.code, error.read().decode(errors="replace")
     except urllib.error.URLError as error:
@@ -113,7 +115,15 @@ def print_mac_table(entries: list[dict]) -> None:
 
 
 def list_yang_modules(ip: str, username: str, password: str) -> list[str]:
-    status, data = restconf_get(ip, YANG_LIBRARY_PATH, username, password)
+    data = None
+    status = 0
+    for path in (YANG_LIBRARY_PATH, YANG_LIBRARY_PATH_PLAIN):
+        status, data = restconf_get(ip, path, username, password)
+        if status == 200 and isinstance(data, dict):
+            break
+        if data:
+            print(f"  {path} -> HTTP {status}: {str(data)[:200]}")
+
     if status != 200 or not isinstance(data, dict):
         print(f"Could not list YANG modules (HTTP {status})")
         return []
