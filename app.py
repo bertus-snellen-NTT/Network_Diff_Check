@@ -62,6 +62,15 @@ def is_mac_table_command(command: str) -> bool:
     return bool(re.search(r"mac[\s-]?address", command, re.IGNORECASE))
 
 
+def is_ip_route_command(command: str) -> bool:
+    return bool(re.search(r"ip\s+route(\s|$)", command, re.IGNORECASE))
+
+
+def route_vrf(command: str) -> str:
+    match = re.search(r"vrf\s+(\S+)", command, re.IGNORECASE)
+    return match.group(1) if match else "default"
+
+
 def parse_mac_table(content: str) -> list[dict]:
     entries = []
     for line in content.splitlines():
@@ -81,6 +90,98 @@ def parse_mac_table(content: str) -> list[dict]:
             }
         )
     return entries
+
+
+def parse_ip_route(content: str) -> list[dict]:
+    entries = []
+    for line in content.splitlines():
+        line = line.strip()
+        match = re.match(
+            r"^(\*?)([A-Za-z])\s+(\d{1,3}(?:\.\d{1,3}){3}/\d{1,2})\s+(.*)$",
+            line,
+        )
+        if not match:
+            continue
+        code, prefix, rest = match.group(2), match.group(3), match.group(4)
+        metric_match = re.search(r"\[(\d+/\d+)\]", rest)
+        hop_match = re.search(r"via\s+(\d{1,3}(?:\.\d{1,3}){3})", rest)
+        connected_match = re.search(r"connected,\s*(\S+)", rest)
+        interface = connected_match.group(1) if connected_match else None
+        if interface is None and hop_match:
+            tail_match = re.search(r"via\s+\S+,\s*([A-Za-z][\w./:-]*)\s*$", rest)
+            if tail_match:
+                interface = tail_match.group(1)
+        entries.append(
+            {
+                "ip": prefix,
+                "protocol": code,
+                "metric": metric_match.group(1) if metric_match else None,
+                "next_hop": hop_match.group(1) if hop_match else None,
+                "interface": interface,
+            }
+        )
+    return entries
+
+
+def store_ip_routes(path: Path, content: str, device: str, command: str) -> None:
+    entries = parse_ip_route(content)
+    if not entries:
+        print("  No ip route entries recognized in this file.")
+        return
+    vrf = route_vrf(command)
+    print(f"  Found {len(entries)} routes (vrf: {vrf}).")
+    phase = ask_phase()
+    if phase is None:
+        print("  Skipped storing to database.")
+        return
+
+    DATA_DIR.mkdir(exist_ok=True)
+    with sqlite3.connect(MAC_DB) as conn:
+        conn.execute(
+            """
+            CREATE TABLE IF NOT EXISTS ip_routes (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                source_file TEXT NOT NULL,
+                host TEXT NOT NULL DEFAULT '',
+                phase TEXT NOT NULL CHECK (phase IN ('pre', 'post')),
+                vrf TEXT NOT NULL DEFAULT 'default',
+                ip TEXT NOT NULL,
+                mac TEXT,
+                protocol TEXT,
+                next_hop TEXT,
+                interface TEXT,
+                metric TEXT,
+                stored_at TEXT NOT NULL
+            )
+            """
+        )
+        stored_at = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+        conn.execute(
+            "DELETE FROM ip_routes WHERE source_file = ? AND phase = ?",
+            (path.name, phase),
+        )
+        conn.executemany(
+            """
+            INSERT INTO ip_routes (source_file, host, phase, vrf, ip, mac, protocol, next_hop, interface, metric, stored_at)
+            VALUES (?, ?, ?, ?, ?, NULL, ?, ?, ?, ?, ?)
+            """,
+            [
+                (
+                    path.name,
+                    device,
+                    phase,
+                    vrf,
+                    entry["ip"],
+                    entry["protocol"],
+                    entry["next_hop"],
+                    entry["interface"],
+                    entry["metric"],
+                    stored_at,
+                )
+                for entry in entries
+            ],
+        )
+    print(f"  Stored {len(entries)} routes as '{phase}' in {MAC_DB}")
 
 
 def ask_phase() -> str | None:
@@ -153,6 +254,8 @@ def analyze_file(path: Path) -> None:
     print(f"  Last line: {lines[-1] if lines else '(empty)'}")
     if command and is_mac_table_command(command):
         store_mac_entries(path, content, device)
+    elif command and is_ip_route_command(command):
+        store_ip_routes(path, content, device, command)
 
 
 def choose_and_analyze_files() -> int:
