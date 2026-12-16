@@ -9,7 +9,10 @@ import urllib.request
 
 RESTCONF_PORT = 443
 ROOT_PATH = "/restconf/"
-NATIVE_PATH = "/restconf/data/Cisco-IOS-XE-native:native?content=config"
+MAC_TABLE_PATHS = [
+    "/restconf/data/Cisco-IOS-XE-l2vpn-oper:l2vpn-forwarding/nodes/node/mac-table",
+    "/restconf/data/Cisco-IOS-XE-matm-oper:matm-mac-table",
+]
 TIMEOUT_SECONDS = 10
 
 
@@ -53,11 +56,57 @@ def restconf_get(ip: str, path: str, username: str, password: str) -> tuple[int,
         raise ConnectionError(f"Could not reach {ip}: {error.reason}") from error
 
 
-def print_data(data) -> None:
-    if isinstance(data, (dict, list)):
-        print(json.dumps(data, indent=2))
-    else:
-        print(data)
+def find_key(entry: dict, names: tuple[str, ...]):
+    lowered = {key.lower(): value for key, value in entry.items()}
+    for name in names:
+        if name in lowered:
+            return lowered[name]
+    return ""
+
+
+def extract_entries(data) -> list[dict]:
+    if not isinstance(data, dict):
+        return []
+
+    entries: list[dict] = []
+    stack = [data]
+    while stack:
+        current = stack.pop()
+        if isinstance(current, dict):
+            if "mac-entry" in current and isinstance(current["mac-entry"], list):
+                entries.extend(item for item in current["mac-entry"] if isinstance(item, dict))
+            else:
+                stack.extend(current.values())
+        elif isinstance(current, list):
+            stack.extend(current)
+    return entries
+
+
+def print_mac_table(entries: list[dict]) -> None:
+    rows = []
+    for entry in entries:
+        vlan = find_key(entry, ("vlan", "vlan-id", "vlan-id-or-0", "vlan-name"))
+        mac = find_key(entry, ("address", "mac-address", "mac"))
+        interfaces = find_key(entry, ("interface", "interfaces", "physical-interface", "ports"))
+        if isinstance(interfaces, list):
+            names = []
+            for item in interfaces:
+                names.append(item if isinstance(item, str) else str(find_key(item, ("name", "interface"))))
+            interfaces = ",".join(n for n in names if n and n != "{}")
+        rows.append((str(vlan), str(mac), str(interfaces)))
+
+    rows.sort(key=lambda row: (row[0], row[1]))
+    width = (
+        max(len("VLAN"), *(len(row[0]) for row in rows)),
+        max(len("MAC Address"), *(len(row[1]) for row in rows)),
+        max(len("Interfaces"), *(len(row[2]) for row in rows)),
+    )
+    header = f"{'VLAN':<{width[0]}}  {'MAC Address':<{width[1]}}  Interfaces"
+    print(header)
+    print("-" * len(header))
+    for vlan, mac, interfaces in rows:
+        print(f"{vlan:<{width[0]}}  {mac:<{width[1]}}  {interfaces}")
+    print(f"\nTotal MAC entries: {len(rows)}")
 
 
 def main() -> int:
@@ -73,8 +122,6 @@ def main() -> int:
 
     if status != 200:
         print(f"RESTCONF request failed with HTTP {status}")
-        if _:
-            print(f"Device response: {_}")
         print(
             "Check that RESTCONF is enabled on the switch:"
             " 'restconf' in configuration mode and 'ip http secure-server'."
@@ -82,15 +129,28 @@ def main() -> int:
         return 1
 
     print(f"Connected to {ip} (HTTP {status})")
-    status, data = restconf_get(ip, NATIVE_PATH, username, password)
-    if status != 200:
-        print(f"Could not read the running config, HTTP {status}")
+
+    data = None
+    used_path = ""
+    for path in MAC_TABLE_PATHS:
+        print(f"Fetching MAC address table from {path} ...")
+        status, data = restconf_get(ip, path, username, password)
+        if status == 200:
+            used_path = path
+            break
         if data:
-            print(f"Device response: {data}")
+            print(f"  HTTP {status}: {data}")
+
+    if status != 200:
+        print(f"\nCould not read the MAC address table, last HTTP {status}")
         return 1
 
-    print("\nRunning configuration (Cisco-IOS-XE-native:native):\n")
-    print_data(data)
+    print(f"\nMAC address table ({used_path}):\n")
+    entries = extract_entries(data)
+    if not entries:
+        print(json.dumps(data, indent=2))
+        return 0
+    print_mac_table(entries)
     return 0
 
 
