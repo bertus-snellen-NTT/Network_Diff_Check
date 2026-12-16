@@ -14,9 +14,12 @@ MAC_TABLE_PATHS = [
     "/restconf/data/Cisco-IOS-XE-l2vpn-oper:l2vpn-forwarding/nodes/node/mac-table",
     "/restconf/data/Cisco-IOS-XE-matm-oper:matm-mac-table",
 ]
-L2VPN_FORWARDING_PATH = "/restconf/data/Cisco-IOS-XE-l2vpn-oper:l2vpn-forwarding"
-YANG_LIBRARY_PATH = "/restconf/data/ietf-yang-library:modules-state/module?fields=keyword"
-YANG_LIBRARY_PATH_PLAIN = "/restconf/data/ietf-yang-library:modules-state/module"
+DATA_ROOT_PATH = "/restconf/data"
+CANDIDATE_ROOTS = [
+    "Cisco-IOS-XE-l2vpn-oper:l2vpn-forwarding",
+    "Cisco-IOS-XE-matm-oper:matm-mac-table",
+    "Cisco-IOS-XE-fabric-oper:fabric-forwarding",
+]
 TIMEOUT_SECONDS = 10
 
 
@@ -115,43 +118,27 @@ def print_mac_table(entries: list[dict]) -> None:
 
 
 def list_yang_modules(ip: str, username: str, password: str) -> list[str]:
-    data = None
-    status = 0
-    for path in (YANG_LIBRARY_PATH, YANG_LIBRARY_PATH_PLAIN):
-        status, data = restconf_get(ip, path, username, password)
-        if status == 200 and isinstance(data, dict):
-            break
-        if data:
-            print(f"  {path} -> HTTP {status}: {str(data)[:200]}")
-
+    status, data = restconf_get(ip, DATA_ROOT_PATH + "?depth=1", username, password)
     if status != 200 or not isinstance(data, dict):
-        print(f"Could not list YANG modules (HTTP {status})")
+        print(f"Could not list data models (HTTP {status})")
+        if data:
+            print(f"  Device response: {str(data)[:200]}")
         return []
 
-    modules = data.get("ietf-yang-library:modules-state", {}).get("module", [])
-    keywords = sorted(
-        {
-            module.get("keyword", "")
-            for module in modules
-            if isinstance(module, dict) and module.get("keyword")
-        }
-    )
+    roots = sorted(key for key in data if isinstance(key, str))
     relevant = [
-        keyword
-        for keyword in keywords
-        if "l2vpn" in keyword.lower()
-        or "matm" in keyword.lower()
-        or ("mac" in keyword.lower() and keyword.lower().endswith("-oper"))
+        key
+        for key in roots
+        if any(tag in key.lower() for tag in ("l2vpn", "mac", "matm", "l2fib", "forwarding"))
     ]
     if relevant:
-        print("MAC/l2vpn related YANG modules on this device:")
-        for keyword in relevant:
-            print(f"  {keyword}")
+        print("MAC/l2vpn related top-level data models on this device:")
+        for key in relevant:
+            print(f"  {key}")
     else:
-        print("No l2vpn/mac related YANG modules found. Available -oper modules:")
-        for keyword in keywords:
-            if keyword.lower().endswith("-oper"):
-                print(f"  {keyword}")
+        print("No obvious MAC-related model. All top-level data models:")
+        for key in roots:
+            print(f"  {key}")
     return relevant
 
 
@@ -187,15 +174,23 @@ def find_mac_table_path(data) -> str | None:
 
 def discover_mac_table_path(ip: str, username: str, password: str) -> str | None:
     relevant = list_yang_modules(ip, username, password)
-    if "Cisco-IOS-XE-l2vpn-oper" not in relevant:
-        return None
+    roots = relevant or list(CANDIDATE_ROOTS)
 
-    print("\nWalking the l2vpn-forwarding tree to locate the MAC table ...")
-    status, data = restconf_get(ip, L2VPN_FORWARDING_PATH + "?depth=4", username, password)
-    if status != 200:
-        print(f"Could not read l2vpn-forwarding (HTTP {status})")
-        return None
-    return find_mac_table_path(data)
+    for key in roots:
+        root_path = f"{DATA_ROOT_PATH}/{urllib.parse.quote(key, safe=':,.=_-')}"
+        print(f"\nProbing {root_path} ...")
+        status, data = restconf_get(ip, root_path + "?depth=4", username, password)
+        if status != 200:
+            print(f"  HTTP {status}")
+            if data:
+                print(f"  {str(data)[:200]}")
+            continue
+        path = find_mac_table_path(data)
+        if path:
+            return path
+        print("  no mac-table found below this model")
+
+    return None
 
 
 def main() -> int:
