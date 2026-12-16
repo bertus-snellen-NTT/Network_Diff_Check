@@ -31,11 +31,11 @@ run the script and past the command output.
 
 (the script will analyze data and store with an appropriate name in the input dir)
 
-### 3. Locate an IP
+### 3. Locate IP addresses
 
-Option 3 in the menu correlates the stored tables to find where an IP address is connected:
+Option 3 in the menu asks for no input. It correlates all pre-change data in the
+database and takes the ARP table as the primary source. Every pre ARP entry is
+shown on one line, per VRF, with:
 
-- The ARP table gives the MAC address of the IP, per VRF.
-- The MAC address table maps that MAC to a switch port.
-- The route table (always looked up in the same VRF as the ARP entry) gives the
-  next hop, whose MAC and port are resolved the same way.
+- the MAC address of the IP and the switch port it is found on (when known)
+- the routes for which this IP is the next hop (within the same VRF)
