@@ -33,9 +33,27 @@ def detect_name(output: str) -> tuple[str, str]:
     match = re.match(r"^([\w.-]+)[#>]\s*(show\s+.+|display\s+.+)$", first_line, re.IGNORECASE)
     if match:
         return match.group(1), match.group(2)
-    if first_line:
-        return "", first_line
-    return "", "cli_output"
+    return "", ""
+
+
+def prompt_device_name() -> str:
+    return input("Device name not detected, enter it (Enter to leave unknown): ").strip()
+
+
+COMMAND_TYPE_CHOICES = {
+    "1": "show mac address-table",
+    "2": "show ip route",
+    "3": "show ip arp",
+}
+
+
+def prompt_command_type() -> str:
+    print("Command type not detected. What does this output contain?")
+    print("  1. show mac address-table")
+    print("  2. show ip route")
+    print("  3. show ip arp")
+    choice = input("Choose 1-3, or press Enter to skip: ").strip().lower()
+    return COMMAND_TYPE_CHOICES.get(choice, "")
 
 
 def sanitize(value: str) -> str:
@@ -68,6 +86,30 @@ def is_ip_route_command(command: str) -> bool:
 
 def is_ip_arp_command(command: str) -> bool:
     return bool(re.search(r"ip\s+arp(\s|$)", command, re.IGNORECASE))
+
+
+def is_supported_command(command: str) -> bool:
+    return is_mac_table_command(command) or is_ip_route_command(command) or is_ip_arp_command(command)
+
+
+def resolve_metadata(content: str) -> tuple[str, str]:
+    device, command = detect_name(content)
+    if not device:
+        device = prompt_device_name()
+    if not is_supported_command(command):
+        command = prompt_command_type()
+    return device, command
+
+
+def store_capture(path: Path, content: str, device: str, command: str) -> None:
+    if is_mac_table_command(command):
+        store_mac_entries(path, content, device)
+    elif is_ip_route_command(command):
+        store_ip_routes(path, content, device, command)
+    elif is_ip_arp_command(command):
+        store_ip_arp(path, content, device, command)
+    else:
+        print("  Nothing to store: no command type selected.")
 
 
 def route_vrf(command: str) -> str:
@@ -329,20 +371,15 @@ def store_mac_entries(path: Path, content: str, device: str) -> None:
 
 def analyze_file(path: Path) -> None:
     content = path.read_text(encoding="utf-8")
-    device, command = detect_name(content)
     lines = content.splitlines()
     print(f"\nFile: {path.name}")
-    print(f"  Device: {device or 'unknown'}")
-    print(f"  Command: {command or 'unknown'}")
     print(f"  Lines: {len(lines)}")
     print(f"  First line: {lines[0] if lines else '(empty)'}")
     print(f"  Last line: {lines[-1] if lines else '(empty)'}")
-    if command and is_mac_table_command(command):
-        store_mac_entries(path, content, device)
-    elif command and is_ip_route_command(command):
-        store_ip_routes(path, content, device, command)
-    elif command and is_ip_arp_command(command):
-        store_ip_arp(path, content, device, command)
+    device, command = resolve_metadata(content)
+    print(f"  Device: {device or 'unknown'}")
+    print(f"  Command: {command or 'unknown'}")
+    store_capture(path, content, device, command)
 
 
 def choose_and_analyze_files() -> int:
@@ -377,11 +414,18 @@ def capture_new_output() -> int:
         print("No input received, nothing saved.")
         return 1
 
-    device, command = detect_name(output)
+    device, command = resolve_metadata(output)
+
     INPUT_DIR.mkdir(exist_ok=True)
     path = INPUT_DIR / build_filename(device, command)
     path.write_text(output + "\n", encoding="utf-8")
     print(f"Saved {path.stat().st_size} bytes to {path}")
+
+    choice = input("Add this capture to the database now? (y/N): ").strip().lower()
+    if choice in ("y", "yes"):
+        store_capture(path, output, device, command)
+    else:
+        print("Skipped storing to database. Analyze it later from the input dir.")
     return 0
 
 
