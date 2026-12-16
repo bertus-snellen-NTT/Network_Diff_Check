@@ -4,6 +4,7 @@ import json
 import ssl
 import sys
 import urllib.error
+import urllib.parse
 import urllib.request
 
 
@@ -13,6 +14,8 @@ MAC_TABLE_PATHS = [
     "/restconf/data/Cisco-IOS-XE-l2vpn-oper:l2vpn-forwarding/nodes/node/mac-table",
     "/restconf/data/Cisco-IOS-XE-matm-oper:matm-mac-table",
 ]
+L2VPN_FORWARDING_PATH = "/restconf/data/Cisco-IOS-XE-l2vpn-oper:l2vpn-forwarding"
+YANG_LIBRARY_PATH = "/restconf/data/ietf-yang-library:modules-state/module?fields=keyword"
 TIMEOUT_SECONDS = 10
 
 
@@ -109,6 +112,82 @@ def print_mac_table(entries: list[dict]) -> None:
     print(f"\nTotal MAC entries: {len(rows)}")
 
 
+def list_yang_modules(ip: str, username: str, password: str) -> list[str]:
+    status, data = restconf_get(ip, YANG_LIBRARY_PATH, username, password)
+    if status != 200 or not isinstance(data, dict):
+        print(f"Could not list YANG modules (HTTP {status})")
+        return []
+
+    modules = data.get("ietf-yang-library:modules-state", {}).get("module", [])
+    keywords = sorted(
+        {
+            module.get("keyword", "")
+            for module in modules
+            if isinstance(module, dict) and module.get("keyword")
+        }
+    )
+    relevant = [
+        keyword
+        for keyword in keywords
+        if "l2vpn" in keyword.lower()
+        or "matm" in keyword.lower()
+        or ("mac" in keyword.lower() and keyword.lower().endswith("-oper"))
+    ]
+    if relevant:
+        print("MAC/l2vpn related YANG modules on this device:")
+        for keyword in relevant:
+            print(f"  {keyword}")
+    else:
+        print("No l2vpn/mac related YANG modules found. Available -oper modules:")
+        for keyword in keywords:
+            if keyword.lower().endswith("-oper"):
+                print(f"  {keyword}")
+    return relevant
+
+
+def find_mac_table_path(data) -> str | None:
+    def descend(obj, segments) -> list[str] | None:
+        if isinstance(obj, dict):
+            for key, value in obj.items():
+                short = key.split(":")[-1]
+                if "mac-table" in short.lower():
+                    return segments + [key]
+                found = descend(value, segments + [key])
+                if found:
+                    return found
+        elif isinstance(obj, list):
+            for item in obj:
+                if not isinstance(item, dict):
+                    continue
+                key_value = item.get("id") or item.get("name")
+                keyed = segments
+                if key_value is not None and segments:
+                    last = segments[-1]
+                    keyed = segments[:-1] + [f"{last}={urllib.parse.quote(str(key_value), safe='')}"]
+                found = descend(item, keyed)
+                if found:
+                    return found
+        return None
+
+    segments = descend(data, [])
+    if not segments:
+        return None
+    return "/restconf/data/" + "/".join(segments)
+
+
+def discover_mac_table_path(ip: str, username: str, password: str) -> str | None:
+    relevant = list_yang_modules(ip, username, password)
+    if "Cisco-IOS-XE-l2vpn-oper" not in relevant:
+        return None
+
+    print("\nWalking the l2vpn-forwarding tree to locate the MAC table ...")
+    status, data = restconf_get(ip, L2VPN_FORWARDING_PATH + "?depth=4", username, password)
+    if status != 200:
+        print(f"Could not read l2vpn-forwarding (HTTP {status})")
+        return None
+    return find_mac_table_path(data)
+
+
 def main() -> int:
     ip = prompt_ip()
     username, password = prompt_credentials()
@@ -133,7 +212,7 @@ def main() -> int:
     data = None
     used_path = ""
     for path in MAC_TABLE_PATHS:
-        print(f"Fetching MAC address table from {path} ...")
+        print(f"\nFetching MAC address table from {path} ...")
         status, data = restconf_get(ip, path, username, password)
         if status == 200:
             used_path = path
@@ -142,8 +221,15 @@ def main() -> int:
             print(f"  HTTP {status}: {data}")
 
     if status != 200:
-        print(f"\nCould not read the MAC address table, last HTTP {status}")
-        return 1
+        used_path = discover_mac_table_path(ip, username, password) or ""
+        if not used_path:
+            print("\nCould not locate a MAC address table on this device.")
+            return 1
+        print(f"\nFetching MAC address table from {used_path} ...")
+        status, data = restconf_get(ip, used_path, username, password)
+        if status != 200:
+            print(f"HTTP {status}: {data}")
+            return 1
 
     print(f"\nMAC address table ({used_path}):\n")
     entries = extract_entries(data)
